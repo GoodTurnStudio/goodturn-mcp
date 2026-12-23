@@ -1,6 +1,6 @@
 ---
 name: goodturn-halal
-description: Use when the user asks about halal checks for food, medicines, stocks, funds and crypto, and Shariah screening of US stocks under four standards. Covers Halal or Not, Mizan.
+description: Use when the user asks about halal checks for food, medicines, stocks, funds and crypto, and Shariah screening of US stocks under five standards. Covers Halal or Not, Mizan.
 ---
 
 # Good Turn Halal
@@ -8,7 +8,7 @@ description: Use when the user asks about halal checks for food, medicines, stoc
 This plugin connects 2 free, read-only helpers. Each is its own MCP server; pick the one that matches the question.
 
 - **Halal or Not** (`halalornot` server): Is it halal? Food, medicines, stocks, funds and crypto, with a verdict for each of the four schools.
-- **Mizan** (`mizan` server): Shariah screening of US stocks under four standards, halal alternatives, purification and zakat.
+- **Mizan** (`mizan` server): Shariah screening of US stocks under five standards, halal alternatives, purification and zakat.
 
 ## How to answer
 - Call the matching tool with only the details the user gave. Ask one short question if a required input is missing (for example a ticker, a city or a date).

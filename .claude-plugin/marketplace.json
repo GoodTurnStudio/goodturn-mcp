@@ -23,7 +23,7 @@
     {
       "name": "goodturn-halal",
       "source": "./plugins/goodturn-halal",
-      "description": "Halal checks for food, medicines, stocks, funds and crypto, and Shariah screening of US stocks under four standards.",
+      "description": "Halal checks for food, medicines, stocks, funds and crypto, and Shariah screening of US stocks under five standards.",
       "version": "1.0.0",
       "author": {
         "name": "Good Turn Studio"

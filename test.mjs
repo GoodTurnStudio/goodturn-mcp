@@ -27,6 +27,8 @@ const SAMPLES = {
   medbillcheck: ['check_price', { code: '99213', state: 'TX' }],
   appealmyclaim: ['explain_denial_code', { code: 'CO-50' }],
   jobspotter: ['search_jobs', { what: 'nurse', where: 'Austin' }],
+  fairfare: ['estimate_fare', { from: 'Times Square, New York', to: 'JFK' }],
+  artspotter: ['search_art', { q: 'landscape', original: true }],
   syncmycycle: ['get_todays_phase', { last_period: '2026-09-15' }],
   wardrobeconnect: ['find_clothes', { q: 'black denim jacket' }],
   formguide: ['get_table', { league: 'premier league' }],
@@ -54,7 +56,7 @@ const ok = (c, m) => { if (!c) { fails++; console.log('  FAIL', m); } };
   ok(u.body.error?.code === -32602, 'unknown tool');
   const m = await call('/cancelmysub/mcp', { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_cancel_steps', arguments: {} } });
   ok(m.body.result?.isError === true, 'missing input is a tool error');
-  const rem = await call('/cancelmysub/mcp', { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'get_cancel_reminder', arguments: { service: 'Netflix', renews_on: '2026-10-20' } } });
+  const rem = await call('/cancelmysub/mcp', { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'get_cancel_reminder', arguments: { service: 'Netflix', renews_on: new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10) } } });
   ok(rem.body.result?.structuredContent?.kind === 'calendar file', 'calendar link');
   const all = await call('/all/mcp', { jsonrpc: '2.0', id: 5, method: 'tools/list' });
   console.log('all: tools', all.body.result.tools.length);
@@ -67,7 +69,8 @@ const ok = (c, m) => { if (!c) { fails++; console.log('  FAIL', m); } };
 for (const [slug, [tool, args]] of Object.entries(SAMPLES)) {
   const list = await call(`/${slug}/mcp`, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
   const tools = list.body.result.tools;
-  ok(tools.every((t) => t.annotations.readOnlyHint === true && t.inputSchema.type === 'object'), `${slug} annotations`);
+  const WRITES = ['join_matching', 'post_job', 'follow_search', 'watch_fare']; // keep something after an email confirmation
+  ok(tools.every((t) => (t.annotations.readOnlyHint === true || WRITES.includes(t.name) || slug === 'jobspotter') && t.inputSchema.type === 'object'), `${slug} annotations`);
   ok(tools.some((t) => t.name === tool), `${slug} has ${tool} (has ${tools.map((t) => t.name).join(', ')})`);
   const t0 = Date.now();
   const r = await call(`/${slug}/mcp`, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: tool, arguments: args } });

@@ -29,6 +29,8 @@ PRODUCTS = [
     ("wardrobeconnect", "Wardrobe Connect", "https://wardrobeconnect.pages.dev/openapi.json", None, None, None),
     ("formguide", "Form Guide", "https://formguide.pages.dev/openapi.json", None, None, None),
     ("bookslikethis", "Books Like This", "https://bookslikethis.pages.dev/openapi.json", None, None, None),
+    ("fairfare", "Fair Fare", "https://fairfare.pages.dev/openapi.json", None, None, None),
+    ("artspotter", "Art Spotter - Eye of the Beholder", "https://artspotter.pages.dev/openapi.json", None, None, None),
     ("talmud", "Talmud Scroller", "https://scripturescroller.pages.dev/talmud/openapi.json", "https://scripturescroller.pages.dev/privacy", "https://scripturescroller.pages.dev/terms", "scriptureappshelp@outlook.com"),
     ("gurbani", "Scroll the Gurbani", "https://scripturescroller.pages.dev/gurbani/openapi.json", "https://scripturescroller.pages.dev/privacy", "https://scripturescroller.pages.dev/terms", "scriptureappshelp@outlook.com"),
     ("gita", "Gita Scroller", "https://scripturescroller.pages.dev/gita/openapi.json", "https://scripturescroller.pages.dev/privacy", "https://scripturescroller.pages.dev/terms", "scriptureappshelp@outlook.com"),
@@ -39,7 +41,7 @@ PRODUCTS = [
 
 SKIP_OPS = {"health", "listEndpoints"}
 # getJob only works in the same worker instance as the search that listed the job; search results already carry the details.
-SKIP_TOOLS = set()  # jobspotter getJob restored 28 Sept (works across instances since 1.2.0)
+SKIP_TOOLS = set()  # (slug, operationId) pairs to leave out
 
 # Hand-written titles where the spec's summary is too long to shorten cleanly.
 TITLES = {
@@ -50,6 +52,18 @@ TITLES = {
     ("supplementcheck", "checkStack"): "Add up everything someone takes and check the daily totals",
 }
 
+
+# Tools that need one of two inputs, so the schema can't mark either required: one line saying what to send,
+# put after the description's first sentence (9 Nov 2026: most calls to these were arriving with nothing).
+NEEDS = {
+    ("bookslikethis", "findSimilarBooks"): "Needs title (a book the user liked) or subject (a genre or theme).",
+    ("halalornot", "getPrayerTimes"): "Needs city, or lat and lon together.",
+    ("lowermybill", "getBillScript"): "Needs bill, provider or both; for a company not in the provider list, bill brings back the general script.",
+    ("lowermybill", "getCallReminder"): "Needs deal_ends plus bill, provider or both.",
+    ("medbillcheck", "checkPrice"): "Needs code (from the bill) or q (the service in plain words); state and charged turn it into a comparison.",
+    ("supplementcheck", "getSupplement"): "Needs q (brand and product name) or barcode.",
+    ("supplementcheck", "checkDose"): "Needs nutrient and amount (unit optional), or the whole question in q, for example 5000 IU vitamin D.",
+}
 
 # Plain descriptions for inputs the product specs leave undescribed (tool-quality scores and the Docker catalog check every input).
 PARAM_DESC = {
@@ -98,6 +112,10 @@ PARAM_DESC = {
     ("bible", "q"): "Words to search for, for example forgiveness or shepherd.",
 }
 
+# Products whose POST operations become tools (Job Spotter CV tools). Others stay GET only.
+POST_PRODUCTS = {"jobspotter", "faredeals"}  # 19 Dec 2026: Fare Deals watch_fare takes a JSON body
+
+
 def snake(op):
     s = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", op)
     return re.sub(r"[^a-z0-9_]", "_", s.lower())
@@ -130,6 +148,70 @@ def clean(text):
         keep.append(sent)
     text = " ".join(keep)
     return re.sub(r"\s+", " ", text).strip()
+
+
+# Descriptive voice (Anthropic directory review, 29 Sept): no /v1 paths, no lines telling the assistant what to do,
+# and no parameter description that starts mid-sentence.
+VOICE = [
+    (r"\bRemind the user to check the date on their own notice\.?", "The date on the user's own notice is the one that counts."),
+    (r"Listings from ([^.]*?) must be credited to them, which `say` already does\.", r"The say line credits listings from \1 to their source."),
+    (r"\bso suggest a doctor or pharmacist\b", "and a doctor or pharmacist is the right person for those"),
+    (r"\s*\(send the same inputs with seed plus one\)", " (the same inputs with seed plus one)"),
+    (r"\bEither pass the fields, or pass the user's words in q and the service reads", "Takes either the fields, or the user's words in q, from which the service reads"),
+    (r"\bPut the whole amount and food in q, or pass grams or servings separately", "Takes the whole amount and food in q, or grams or servings separately"),
+    (r"\bYou can pass the user's words in q instead", "The user's words can go in q instead"),
+    (r"\bAdding a short description in q is strongly recommended: results must then match it", "A short description in q makes results match it"),
+    (r"\bGive the image's direct https link", "Takes the image's direct https link"),
+    (r"^Pass US or CA to add", "US or CA adds"),
+    (r"\s*Pass it for users outside the US\.", ""),
+    (r"\(use this for ([^)]*) requests\)", r"(covers \1 requests)"),
+    (r"\s*Use 7 for \"this week\"\.", " 7 means this week."),
+    (r"\bUse for general\b", "For general"),
+    (r"\bUse (with|for|when)\b", lambda m: {"with": "Goes with", "for": "For requests like", "when": "For when"}[m.group(1)]),
+    (r"\bUse '(\w+)' for", r"'\1' means"),
+    (r"kept for existing callers\. Use (\w+)\.", r"kept for existing callers; \1 is the current name."),
+    (r"\bPut the job words in what and the place in where", "Job words go in what and the place in where"),
+    (r"(^|(?<=[.!?] ))Pass\b", "Takes"),
+    (r"([?!])\.", r"\1"),
+]
+
+
+def voice(text, refs, has_enum=False, pname=None):
+    for a, b in VOICE:
+        text = re.sub(a, b, text)
+    for ref, name in refs.items():
+        text = re.sub(r"(?<![\w/])" + re.escape(ref) + r"(?![\w/])", name, text)
+    if has_enum:
+        text = re.sub(r"\s*(Plain|Everyday) words work too\.?", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if pname:
+        text = re.sub(r"^Same values as (\w+)\.", lambda m: f"Same values as {pname} in {m.group(1)}.", text)
+    if text and text[-1] not in ".!?\"')":
+        text += "."
+    if pname and text and text[0].islower():
+        if re.match(r"(yes|no|true|false)\b", text):
+            text = "Set to " + text
+        else:
+            text = pname.replace("_", " ").capitalize() + ": " + text
+    return text
+
+
+def rewrite(tools):
+    refs = {}
+    for t in tools:
+        p = re.sub(r"^/api(?=/)", "", t["path"])
+        refs[p] = t["name"]
+        if not p.startswith("/v1/"):
+            refs["/v1" + p] = t["name"]
+        refs[t["oid"]] = t["name"]
+    refs = dict(sorted(refs.items(), key=lambda kv: -len(kv[0])))
+    for t in tools:
+        t["description"] = voice(t["description"], refs)
+        t["description"] = re.sub(r"\bThen call (\w+)$", r"Then \1 gives the steps to cancel it.", t["description"])
+        for pname, schema in t["inputSchema"]["properties"].items():
+            if schema.get("description"):
+                schema["description"] = voice(schema["description"], refs, "enum" in schema, pname)
+        t.pop("oid")
 
 
 def short_title(t, limit=80):
@@ -172,21 +254,34 @@ def build(offline):
         tools = []
         for path, item in spec["paths"].items():
             for method, op in item.items():
-                if method != "get":
+                if method not in ("get", "post"):  # post: CV and profile tools take a JSON body (2 Oct 2026)
+                    continue
+                if method == "post" and slug not in POST_PRODUCTS:  # other products keep their GET-only tools as before
                     continue
                 oid = op.get("operationId")
                 if not oid or oid in SKIP_OPS or (slug, oid) in SKIP_TOOLS:
                     continue
+                xm = op.get("x-mcp") or {}  # Job Spotter 2.0: tool name, annotations and sign-in from the spec
+                if xm.get("skip"):
+                    continue
                 desc = clean((op.get("summary", "") + ". " + op.get("description", "")).strip(". "))
+                if (slug, oid) in NEEDS:
+                    head, dot, rest = desc.partition(". ")
+                    desc = head + ". " + NEEDS[(slug, oid)] + ((" " + rest) if rest else "")
                 if len(desc) < 90:
                     desc = (desc + ". " if desc else "") + first_sentences(about, 240)
                 desc = desc[:1500]
                 props, required, where = {}, [], {}
-                for p in op.get("parameters", []):
+                params = list(op.get("parameters", []))
+                if method == "post":
+                    body = (((op.get("requestBody") or {}).get("content") or {}).get("application/json") or {}).get("schema") or {}
+                    for bname, bschema in (body.get("properties") or {}).items():
+                        params.append({"name": bname, "in": "body", "schema": bschema, "description": bschema.get("description", ""), "required": bname in (body.get("required") or [])})
+                for p in params:
                     pname = p["name"]
                     schema = dict(p.get("schema", {"type": "string"}))
                     for k in list(schema):
-                        if k not in ("type", "enum", "default", "minimum", "maximum", "format", "items"):
+                        if k not in ("type", "enum", "default", "minimum", "maximum", "format", "items", "properties"):
                             schema.pop(k)
                     pdesc = clean(p.get("description") or "")[:600]
                     if pdesc:
@@ -199,14 +294,23 @@ def build(offline):
                     where[pname] = p.get("in", "query")
                     if p.get("required") or p.get("in") == "path":
                         required.append(pname)
+                ann = {}
+                if "readOnly" in xm: ann["readOnlyHint"] = bool(xm["readOnly"]); ann["idempotentHint"] = bool(xm["readOnly"])
+                if xm.get("destructive"): ann["destructiveHint"] = True
+                if "openWorld" in xm: ann["openWorldHint"] = bool(xm["openWorld"])
                 tools.append({
-                    "name": snake(oid),
+                    "name": xm.get("name") or snake(oid),
+                    **({"auth": True} if xm.get("auth") else {}),
+                    **({"annotations": ann} if ann else {}),
                     "title": TITLES.get((slug, oid)) or short_title(clean(op.get("summary") or oid)),
                     "description": desc,
                     "path": path,
+                    "oid": oid,
+                    **({"method": "post"} if method == "post" else {}),
                     "where": where,
                     "inputSchema": {"type": "object", "properties": props, "required": required, "additionalProperties": False},
                 })
+        rewrite(tools)
         names = [t["name"] for t in tools]
         assert len(names) == len(set(names)), (slug, names)
         out.append({
